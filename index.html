@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GymTracker Performance Pro</title>
+<link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  body { font-family: 'Poppins', sans-serif; transition: background 0.5s, color 0.5s; }
+  .dark-mode { background: #111827; color: #f9fafb; }
+  .card { transition: transform 0.3s, box-shadow 0.3s; }
+  .card:hover { transform: scale(1.02); box-shadow: 0 10px 25px rgba(0,0,0,0.15); }
+  .day-btn.active { background: linear-gradient(90deg, #ec4899, #8b5cf6); color: white; font-weight: bold; }
+</style>
+</head>
+<body class="bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50 min-h-screen">
+
+<div class="flex flex-col md:flex-row">
+  <!-- Sidebar -->
+  <aside class="md:w-72 bg-white dark:bg-gray-900 shadow-xl p-6">
+    <h1 class="text-2xl font-bold text-pink-600 mb-4 text-center">🏋️‍♀️ GymTracker Pro</h1>
+    <nav class="space-y-2">
+      <button class="day-btn w-full py-2 rounded-lg" data-day="1">Día 1 - Glúteo + Femoral</button>
+      <button class="day-btn w-full py-2 rounded-lg" data-day="2">Día 2 - Espalda + Hombro</button>
+      <button class="day-btn w-full py-2 rounded-lg" data-day="3">Día 3 - Cuádriceps</button>
+      <button class="day-btn w-full py-2 rounded-lg" data-day="4">Día 4 - Brazos + Abs</button>
+      <button class="day-btn w-full py-2 rounded-lg" data-day="5">Día 5 - Full Body</button>
+    </nav>
+
+    <hr class="my-4">
+    <button id="toggleDark" class="w-full bg-gray-200 py-2 rounded-lg">🌙 Modo oscuro</button>
+    <button id="exportCSV" class="w-full mt-2 bg-gradient-to-r from-pink-500 to-purple-500 text-white py-2 rounded-lg">📥 Exportar CSV</button>
+  </aside>
+
+  <!-- Main -->
+  <main class="flex-1 p-6 space-y-6">
+
+    <!-- Datos personales -->
+    <div class="bg-white dark:bg-gray-900 p-6 rounded-xl shadow-lg card">
+      <h2 class="text-2xl font-bold mb-4 text-gray-800 dark:text-white">👤 Mi Perfil y Progreso</h2>
+      <div class="grid md:grid-cols-4 gap-4">
+        <input id="peso" type="number" placeholder="Peso (kg)" class="border p-2 rounded">
+        <input id="altura" type="number" placeholder="Altura (cm)" class="border p-2 rounded">
+        <input id="grasa" type="number" placeholder="% Grasa corporal" class="border p-2 rounded">
+        <button id="calcIMC" class="bg-gradient-to-r from-pink-500 to-purple-500 text-white rounded px-4 py-2">Calcular IMC</button>
+      </div>
+      <p id="imcResultado" class="mt-4 font-semibold"></p>
+    </div>
+
+    <!-- Día de entrenamiento -->
+    <div id="dayContent"></div>
+
+    <!-- Panel de rendimiento -->
+    <div class="bg-white dark:bg-gray-900 p-6 rounded-xl shadow-lg card">
+      <h3 class="text-xl font-bold mb-4 text-gray-800 dark:text-white">📊 Rendimiento General</h3>
+      <div class="grid md:grid-cols-2 gap-4">
+        <canvas id="weekChart"></canvas>
+        <canvas id="weightChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Rendimiento muscular -->
+    <div class="bg-white dark:bg-gray-900 p-6 rounded-xl shadow-lg card">
+      <h3 class="text-xl font-bold mb-4 text-gray-800 dark:text-white">💪 Rendimiento por Grupo Muscular</h3>
+      <canvas id="muscleChart"></canvas>
+    </div>
+
+  </main>
+</div>
+
+<script>
+const data = JSON.parse(localStorage.getItem('gymDataV3')) || {
+  1:{exercises:['Hip Thrust','Peso Muerto Rumano','Femoral tumbado'],progress:50},
+  2:{exercises:['Jalón abierto','Remo máquina','Pull Over'],progress:40},
+  3:{exercises:['Prensa','Extensión Cuádriceps','Abductores'],progress:60},
+  4:{exercises:['Curl Bíceps','Tríceps Polea','Plancha'],progress:70},
+  5:{exercises:['Peso Muerto','Sentadilla','Hip Thrust'],progress:65}
+};
+
+let currentDay=1, weekChart, weightChart, muscleChart;
+let registrosPeso=[], registrosIMC=[];
+
+renderDay(); updateCharts();
+
+document.querySelectorAll('.day-btn').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    currentDay=Number(btn.dataset.day);
+    document.querySelectorAll('.day-btn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    renderDay();
+  });
+});
+
+function renderDay(){
+  const c=data[currentDay];
+  document.getElementById('dayContent').innerHTML=`
+  <div class="bg-white dark:bg-gray-900 p-6 rounded-xl shadow-lg card">
+    <h2 class="text-2xl font-bold mb-4 text-gray-800 dark:text-white">🏋️ Día ${currentDay}</h2>
+    <div class="grid md:grid-cols-2 gap-4">
+      ${c.exercises.map(ex=>`
+        <div class="p-4 border-2 rounded-lg">
+          <h3 class="font-semibold">${ex}</h3>
+          <input type="number" placeholder="Peso (kg)" class="peso w-full mt-2 border p-2 rounded">
+        </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+document.getElementById('toggleDark').addEventListener('click',()=>document.body.classList.toggle('dark-mode'));
+
+document.getElementById('calcIMC').addEventListener('click',()=>{
+  const peso=parseFloat(document.getElementById('peso').value);
+  const altura=parseFloat(document.getElementById('altura').value)/100;
+  const grasa=parseFloat(document.getElementById('grasa').value)||0;
+  if(!peso||!altura){alert('Ingresa tu peso y altura');return;}
+  const imc=(peso/(altura**2)).toFixed(2);
+  let estado= imc<18.5?'Bajo peso': imc<25?'Normal': imc<30?'Sobrepeso':'Obesidad';
+  document.getElementById('imcResultado').textContent=`IMC: ${imc} (${estado}) | Grasa: ${grasa}%`;
+  registrosPeso.push(peso);
+  registrosIMC.push(imc);
+  saveData(); updateCharts();
+});
+
+document.getElementById('exportCSV').addEventListener('click',()=>{
+  let csv='Día,Progreso (%),Peso,IMC\n';
+  Object.keys(data).forEach(d=>{
+    csv+=`${d},${data[d].progress},${registrosPeso.at(-1)||''},${registrosIMC.at(-1)||''}\n`;
+  });
+  const blob=new Blob([csv],{type:'text/csv'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='rendimiento_gym.csv';
+  a.click();
+});
+
+function saveData(){
+  localStorage.setItem('gymDataV3',JSON.stringify(data));
+}
+
+function updateCharts(){
+  // Progreso semanal
+  const ctx1=document.getElementById('weekChart').getContext('2d');
+  if(weekChart) weekChart.destroy();
+  weekChart=new Chart(ctx1,{
+    type:'bar',
+    data:{
+      labels:Object.keys(data).map(d=>"Día "+d),
+      datasets:[{label:'Progreso (%)',data:Object.values(data).map(d=>d.progress),
+        backgroundColor:'#ec4899'}]
+    },
+    options:{scales:{y:{beginAtZero:true,max:100}},plugins:{legend:{display:false}}}
+  });
+
+  // Peso corporal
+  const ctx2=document.getElementById('weightChart').getContext('2d');
+  if(weightChart) weightChart.destroy();
+  weightChart=new Chart(ctx2,{
+    type:'line',
+    data:{
+      labels:registrosPeso.map((_,i)=>"Semana "+(i+1)),
+      datasets:[
+        {label:'Peso (kg)',data:registrosPeso,borderColor:'#8b5cf6',fill:false},
+        {label:'IMC',data:registrosIMC,borderColor:'#f59e0b',fill:false}
+      ]
+    },
+    options:{scales:{y:{beginAtZero:true}},plugins:{legend:{position:'bottom'}}}
+  });
+
+  // Rendimiento muscular
+  const ctx3=document.getElementById('muscleChart').getContext('2d');
+  if(muscleChart) muscleChart.destroy();
+  muscleChart=new Chart(ctx3,{
+    type:'radar',
+    data:{
+      labels:['Glúteos','Piernas','Espalda','Hombros','Brazos','Abdomen'],
+      datasets:[{
+        label:'Rendimiento (%)',
+        data:[65,70,60,55,75,68],
+        backgroundColor:'rgba(236,72,153,0.2)',
+        borderColor:'#ec4899',
+        pointBackgroundColor:'#ec4899'
+      }]
+    },
+    options:{scales:{r:{beginAtZero:true,max:100}},plugins:{legend:{position:'bottom'}}}
+  });
+}
+</script>
+</body>
+</html>
